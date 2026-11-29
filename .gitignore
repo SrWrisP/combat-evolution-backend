@@ -1,0 +1,18 @@
+# Entorno y secretos
+.env
+.env.*
+.venv/
+venv/
+
+# Cache de Python
+__pycache__/
+*.py[cod]
+*.class
+.pytest_cache/
+
+# Sistema / IDE
+.DS_Store
+Thumbs.db
+
+# Assets locales
+Img/
