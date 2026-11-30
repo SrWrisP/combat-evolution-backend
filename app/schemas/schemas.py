@@ -88,6 +88,7 @@ class ResenaCreate(BaseModel):
 class ResenaOut(BaseModel):
     id: uuid.UUID
     usuario_id: uuid.UUID
+    usuario_nombre: str
     calificacion: int
     comentario: Optional[str]
     fecha_creacion: datetime

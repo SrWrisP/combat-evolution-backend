@@ -687,6 +687,7 @@ def create_producto_resena(
         db.add(db_resena)
         db.commit()
         db.refresh(db_resena)
+        resena_id = db_resena.id
 
         # Registro de auditoría interna de ciberseguridad
         registrar_accion(
@@ -694,12 +695,19 @@ def create_producto_resena(
             usuario_id=current_user.id,
             accion="CREAR_RESENA",
             tabla="resenas",
-            registro_id=db_resena.id,
+            registro_id=resena_id,
             detalles={
                 "producto_id": str(producto_id),
                 "calificacion": resena.calificacion,
                 "comentario_len": len(resena.comentario) if resena.comentario else 0
             }
+        )
+
+        db_resena = (
+            db.query(models.Resena)
+            .options(selectinload(models.Resena.usuario))
+            .filter(models.Resena.id == resena_id)
+            .first()
         )
 
         return db_resena
@@ -732,6 +740,7 @@ def get_producto_resenas(
     try:
         resenas = (
             db.query(models.Resena)
+            .options(selectinload(models.Resena.usuario))
             .filter(models.Resena.producto_id == producto_id)
             .order_by(models.Resena.fecha_creacion.desc())
             .offset(skip)

@@ -52,7 +52,12 @@ class Producto(Base):
         cascade="all, delete-orphan"
     )
 
-
+    # Relación uno-a-muchos con Resena
+    resenas: Mapped[List["Resena"]] = relationship(
+        "Resena",
+        back_populates="producto",
+        cascade="all, delete-orphan"
+    )
 
     def __repr__(self) -> str:
         return f"<Producto(id={self.id}, nombre={self.nombre})>"
@@ -129,7 +134,12 @@ class Resena(Base):
     fecha_creacion: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+    producto: Mapped["Producto"] = relationship("Producto", back_populates="resenas")
     usuario: Mapped[Usuario] = relationship("Usuario")
+
+    @property
+    def usuario_nombre(self) -> str:
+        return self.usuario.nombre if self.usuario else "Usuario"
 
     def __repr__(self) -> str:
         return f"<Resena(id={self.id}, producto_id={self.producto_id}, calificacion={self.calificacion})>"
