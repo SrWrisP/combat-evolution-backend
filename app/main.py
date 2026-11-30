@@ -20,7 +20,7 @@ app.add_middleware(
     allow_origins=["http://localhost:3001", "http://localhost:3000"],
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization", "Accept"],
+    allow_headers=["Content-Type", "Authorization", "Accept", "X-Turnstile-Token"],
 )
 
 # Incluir los routers de las diferentes capas modulares

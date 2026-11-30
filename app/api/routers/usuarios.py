@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from app.db import models
 from app.schemas import schemas
 from app.core import auth
+from app.core.turnstile import verify_turnstile
 from app.db.database import get_db
 
 router = APIRouter(
@@ -15,7 +16,8 @@ router = APIRouter(
     "/registro",
     response_model=schemas.UsuarioOut,
     status_code=status.HTTP_201_CREATED,
-    summary="Registra un nuevo usuario en el sistema"
+    summary="Registra un nuevo usuario en el sistema",
+    dependencies=[Depends(verify_turnstile)]
 )
 def register_user(usuario: schemas.UsuarioCreate, db: Session = Depends(get_db)):
     # Comprobación preventiva de duplicidad de correo
@@ -50,7 +52,8 @@ def register_user(usuario: schemas.UsuarioCreate, db: Session = Depends(get_db))
 @router.post(
     "/login",
     response_model=schemas.Token,
-    summary="Inicia sesión para obtener un token de acceso JWT"
+    summary="Inicia sesión para obtener un token de acceso JWT",
+    dependencies=[Depends(verify_turnstile)]
 )
 def login_for_access_token(
     form_data: OAuth2PasswordRequestForm = Depends(),
@@ -62,7 +65,7 @@ def login_for_access_token(
     # Defensa contra timing attacks e Information Disclosure
     if not user or not auth.verify_password(form_data.password, user.hashed_password):
         if not user:
-            auth.verify_password(form_data.password, "$2b$12$UnRealHashDummyForTimingAttackDefenseExampleOnly1234567")
+            auth.verify_password(form_data.password, "$2b$12$X75bfZOZGxX1uBL4erZT8uYw1k1x.DkdN7w7WhVBbK5tNADY3lt7y")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Credenciales incorrectas. Verifique su correo y contraseña.",
