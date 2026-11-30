@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routers import productos, usuarios
+from app.api.routers import pedidos, productos, usuarios
 
 app = FastAPI(
     title="CombatEvolution API",
@@ -19,10 +19,11 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3001", "http://localhost:3000"],
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization", "Accept"],
 )
 
 # Incluir los routers de las diferentes capas modulares
 app.include_router(usuarios.router)
 app.include_router(productos.router)
+app.include_router(pedidos.router)

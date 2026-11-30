@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from enum import Enum as PyEnum
 from typing import Any, Dict, List
 from sqlalchemy import ForeignKey, Integer, Numeric, String, Enum as SqlEnum, DateTime, func
@@ -143,3 +144,81 @@ class Resena(Base):
 
     def __repr__(self) -> str:
         return f"<Resena(id={self.id}, producto_id={self.producto_id}, calificacion={self.calificacion})>"
+
+class EstadoPedido(str, PyEnum):
+    PENDIENTE = "pendiente"
+    CONFIRMADO = "confirmado"
+    ENVIADO = "enviado"
+    ENTREGADO = "entregado"
+    CANCELADO = "cancelado"
+
+class Pedido(Base):
+    __tablename__ = "pedidos"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4
+    )
+    usuario_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("usuarios.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True
+    )
+    estado: Mapped[EstadoPedido] = mapped_column(
+        SqlEnum(EstadoPedido, name="estado_pedido"),
+        nullable=False,
+        default=EstadoPedido.PENDIENTE
+    )
+    total: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    direccion_envio: Mapped[str] = mapped_column(String(255), nullable=False)
+    ciudad: Mapped[str] = mapped_column(String(100), nullable=False)
+    telefono: Mapped[str] = mapped_column(String(30), nullable=False)
+    notas: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    fecha_creacion: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    usuario: Mapped["Usuario"] = relationship("Usuario")
+    detalles: Mapped[List["DetallePedido"]] = relationship(
+        "DetallePedido",
+        back_populates="pedido",
+        cascade="all, delete-orphan"
+    )
+
+    def __repr__(self) -> str:
+        return f"<Pedido(id={self.id}, usuario_id={self.usuario_id}, estado={self.estado}, total={self.total})>"
+
+class DetallePedido(Base):
+    __tablename__ = "detalles_pedido"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4
+    )
+    pedido_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("pedidos.id", ondelete="CASCADE"),
+        nullable=False
+    )
+    producto_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("productos.id", ondelete="SET NULL"),
+        nullable=True
+    )
+    variante_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("variantes_producto.id", ondelete="SET NULL"),
+        nullable=True
+    )
+    producto_nombre: Mapped[str] = mapped_column(String(200), nullable=False)
+    sku: Mapped[str] = mapped_column(String(50), nullable=False)
+    atributos_variante: Mapped[Dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    cantidad: Mapped[int] = mapped_column(Integer, nullable=False)
+    precio_unitario: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    subtotal: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+
+    pedido: Mapped["Pedido"] = relationship("Pedido", back_populates="detalles")
+
+    def __repr__(self) -> str:
+        return f"<DetallePedido(id={self.id}, pedido_id={self.pedido_id}, sku={self.sku}, cantidad={self.cantidad})>"

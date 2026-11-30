@@ -72,3 +72,35 @@ def login_for_access_token(
     # Generamos el token JWT
     access_token = auth.create_access_token(data={"sub": user.email})
     return {"access_token": access_token, "token_type": "bearer", "rol": user.rol}
+
+@router.get(
+    "/me",
+    response_model=schemas.UsuarioOut,
+    summary="Obtiene el perfil del usuario autenticado"
+)
+def get_my_profile(
+    current_user: models.Usuario = Depends(auth.get_current_user)
+):
+    return current_user
+
+@router.put(
+    "/me",
+    response_model=schemas.UsuarioOut,
+    summary="Actualiza el nombre del usuario autenticado"
+)
+def update_my_profile(
+    perfil: schemas.UsuarioPerfilUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(auth.get_current_user)
+):
+    try:
+        current_user.nombre = perfil.nombre
+        db.commit()
+        db.refresh(current_user)
+        return current_user
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Ocurrió un error al actualizar el perfil del usuario."
+        )

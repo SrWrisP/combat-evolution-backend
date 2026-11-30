@@ -3,7 +3,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, ConfigDict, Field
-from app.db.models import RolUsuario
+from app.db.models import EstadoPedido, RolUsuario
 
 class VarianteCreate(BaseModel):
     sku: str = Field(..., min_length=1, max_length=50, description="SKU único de la variante")
@@ -63,6 +63,9 @@ class UsuarioOut(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
+class UsuarioPerfilUpdate(BaseModel):
+    nombre: str = Field(..., min_length=1, max_length=100, description="Nombre completo del usuario")
+
 class Token(BaseModel):
     access_token: str
     token_type: str
@@ -94,3 +97,45 @@ class ResenaOut(BaseModel):
     fecha_creacion: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+# Esquemas para gestión transaccional de pedidos
+class ItemPedidoCreate(BaseModel):
+    variante_id: uuid.UUID
+    cantidad: int = Field(..., ge=1, description="Cantidad solicitada (mínimo 1)")
+
+class PedidoCreate(BaseModel):
+    direccion_envio: str = Field(..., min_length=1, max_length=255, description="Dirección de envío")
+    ciudad: str = Field(..., min_length=1, max_length=100, description="Ciudad de entrega")
+    telefono: str = Field(..., min_length=1, max_length=30, description="Teléfono de contacto")
+    notas: Optional[str] = Field(None, max_length=500, description="Notas adicionales para la entrega")
+    items: List[ItemPedidoCreate] = Field(..., min_length=1, description="Lista de ítems del pedido")
+
+class DetallePedidoOut(BaseModel):
+    id: uuid.UUID
+    producto_id: Optional[uuid.UUID]
+    variante_id: Optional[uuid.UUID]
+    producto_nombre: str
+    sku: str
+    atributos_variante: Dict[str, Any]
+    cantidad: int
+    precio_unitario: Decimal
+    subtotal: Decimal
+
+    model_config = ConfigDict(from_attributes=True)
+
+class PedidoOut(BaseModel):
+    id: uuid.UUID
+    usuario_id: uuid.UUID
+    estado: EstadoPedido
+    total: Decimal
+    direccion_envio: str
+    ciudad: str
+    telefono: str
+    notas: Optional[str]
+    fecha_creacion: datetime
+    detalles: List[DetallePedidoOut] = []
+
+    model_config = ConfigDict(from_attributes=True)
+
+class PedidoEstadoUpdate(BaseModel):
+    estado: EstadoPedido
