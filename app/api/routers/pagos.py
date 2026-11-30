@@ -2,11 +2,12 @@ import uuid
 from decimal import Decimal
 from typing import Dict, Optional, Tuple
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, status
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core import auth, wompi
 from app.core.audit import registrar_accion
+from app.core.email import notificar_pago_confirmado, serializar_pedido_para_correo
 from app.db import models
 from app.db.database import get_db
 from app.schemas import schemas
@@ -27,10 +28,12 @@ def _es_staff(usuario: models.Usuario) -> bool:
 def reconciliar_transaccion_wompi(
     db: Session,
     tx_data: dict,
+    background_tasks: Optional[BackgroundTasks] = None,
 ) -> Tuple[models.Pago, models.Pedido]:
     """
     Reconcilia idempotentemente una transacción de Wompi contra el Pago y Pedido locales.
     Si el pedido pasa de PENDIENTE a CANCELADO, devuelve el stock a las variantes asociadas.
+    Dispara notificar_pago_confirmado únicamente si la transacción pasó efectivamente de PENDIENTE a CONFIRMADO.
     """
     wompi_tx_id = tx_data.get("id")
     referencia = tx_data.get("reference")
@@ -58,7 +61,7 @@ def reconciliar_transaccion_wompi(
 
     pedido = (
         db.query(models.Pedido)
-        .options(selectinload(models.Pedido.detalles))
+        .options(selectinload(models.Pedido.detalles), joinedload(models.Pedido.usuario))
         .filter(models.Pedido.id == pago.pedido_id)
         .with_for_update()
         .first()
@@ -91,9 +94,11 @@ def reconciliar_transaccion_wompi(
 
     audit_accion: Optional[str] = None
     audit_detalles: Optional[dict] = None
+    transicion_confirmada = False
 
     if status_wompi == "APPROVED" and pedido.estado == models.EstadoPedido.PENDIENTE:
         pedido.estado = models.EstadoPedido.CONFIRMADO
+        transicion_confirmada = True
         audit_accion = "PAGO_APROBADO_WOMPI"
         audit_detalles = {
             "referencia": pago.referencia,
@@ -142,6 +147,32 @@ def reconciliar_transaccion_wompi(
             registro_id=pedido.id,
             detalles=audit_detalles,
         )
+
+    # Disparar notificación solo si hubo transición de PENDIENTE -> CONFIRMADO en esta ejecución
+    if transicion_confirmada and background_tasks is not None:
+        usuario_email = ""
+        usuario_nombre = None
+        if pedido.usuario:
+            usuario_email = pedido.usuario.email
+            usuario_nombre = pedido.usuario.nombre
+        else:
+            usuario_propietario = (
+                db.query(models.Usuario)
+                .filter(models.Usuario.id == pedido.usuario_id)
+                .first()
+            )
+            if usuario_propietario:
+                usuario_email = usuario_propietario.email
+                usuario_nombre = usuario_propietario.nombre
+
+        if usuario_email:
+            pedido_data = serializar_pedido_para_correo(
+                pedido=pedido,
+                usuario_email=usuario_email,
+                usuario_nombre=usuario_nombre,
+                referencia_pago=pago.referencia,
+            )
+            background_tasks.add_task(notificar_pago_confirmado, pedido_data)
 
     db.refresh(pago)
     db.refresh(pedido)
@@ -225,6 +256,7 @@ def iniciar_pago_wompi(
 )
 async def webhook_wompi(
     request: Request,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     x_event_checksum: Optional[str] = Header(default=None, alias="X-Event-Checksum"),
 ):
@@ -253,7 +285,7 @@ async def webhook_wompi(
         tx_data = data.get("transaction") if isinstance(data, dict) else None
         if isinstance(tx_data, dict):
             try:
-                reconciliar_transaccion_wompi(db, tx_data)
+                reconciliar_transaccion_wompi(db, tx_data, background_tasks=background_tasks)
             except HTTPException as exc:
                 if exc.status_code == status.HTTP_404_NOT_FOUND:
                     return {"status": "ok"}
@@ -269,6 +301,7 @@ async def webhook_wompi(
 )
 def verificar_pago_wompi(
     transaccion_id: str,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: models.Usuario = Depends(auth.get_current_user),
 ):
@@ -302,7 +335,7 @@ def verificar_pago_wompi(
             detail="No tiene permisos para verificar este pago.",
         )
 
-    pago, pedido = reconciliar_transaccion_wompi(db, tx_data)
+    pago, pedido = reconciliar_transaccion_wompi(db, tx_data, background_tasks=background_tasks)
 
     return schemas.PagoVerificacionOut(
         pedido_id=pedido.id,

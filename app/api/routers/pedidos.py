@@ -1,11 +1,16 @@
 import uuid
 from decimal import Decimal
 from typing import Dict, List
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core import auth
 from app.core.audit import registrar_accion
+from app.core.email import (
+    notificar_cambio_estado,
+    notificar_nuevo_pedido,
+    serializar_pedido_para_correo,
+)
 from app.db import models
 from app.db.database import get_db
 from app.schemas import schemas
@@ -19,7 +24,7 @@ router = APIRouter(
 def _cargar_pedido_con_detalles(db: Session, pedido_id: uuid.UUID) -> models.Pedido | None:
     return (
         db.query(models.Pedido)
-        .options(selectinload(models.Pedido.detalles))
+        .options(selectinload(models.Pedido.detalles), joinedload(models.Pedido.usuario))
         .filter(models.Pedido.id == pedido_id)
         .first()
     )
@@ -33,6 +38,7 @@ def _cargar_pedido_con_detalles(db: Session, pedido_id: uuid.UUID) -> models.Ped
 )
 def create_pedido(
     pedido_in: schemas.PedidoCreate,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: models.Usuario = Depends(auth.get_current_user)
 ):
@@ -129,7 +135,15 @@ def create_pedido(
             }
         )
 
-        return _cargar_pedido_con_detalles(db, pedido_id)
+        pedido_cargado = _cargar_pedido_con_detalles(db, pedido_id)
+        pedido_data = serializar_pedido_para_correo(
+            pedido=pedido_cargado or db_pedido,
+            usuario_email=current_user.email,
+            usuario_nombre=current_user.nombre,
+        )
+        background_tasks.add_task(notificar_nuevo_pedido, pedido_data)
+
+        return pedido_cargado
 
     except HTTPException:
         raise
@@ -215,6 +229,7 @@ def get_all_pedidos(
 def update_pedido_estado(
     pedido_id: uuid.UUID,
     estado_in: schemas.PedidoEstadoUpdate,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: models.Usuario = Depends(auth.require_role(["admin", "vendedor"]))
 ):
@@ -227,6 +242,7 @@ def update_pedido_estado(
 
     try:
         estado_anterior = db_pedido.estado.value
+        estado_nuevo = estado_in.estado.value
         db_pedido.estado = estado_in.estado
         db.commit()
 
@@ -238,9 +254,38 @@ def update_pedido_estado(
             registro_id=pedido_id,
             detalles={
                 "estado_anterior": estado_anterior,
-                "estado_nuevo": estado_in.estado.value,
+                "estado_nuevo": estado_nuevo,
             }
         )
+
+        if estado_nuevo != estado_anterior:
+            usuario_email = ""
+            usuario_nombre = None
+            if db_pedido.usuario:
+                usuario_email = db_pedido.usuario.email
+                usuario_nombre = db_pedido.usuario.nombre
+            else:
+                usuario_propietario = (
+                    db.query(models.Usuario)
+                    .filter(models.Usuario.id == db_pedido.usuario_id)
+                    .first()
+                )
+                if usuario_propietario:
+                    usuario_email = usuario_propietario.email
+                    usuario_nombre = usuario_propietario.nombre
+
+            if usuario_email:
+                pedido_data = serializar_pedido_para_correo(
+                    pedido=db_pedido,
+                    usuario_email=usuario_email,
+                    usuario_nombre=usuario_nombre,
+                )
+                background_tasks.add_task(
+                    notificar_cambio_estado,
+                    pedido_data,
+                    estado_anterior,
+                    estado_nuevo,
+                )
 
         return _cargar_pedido_con_detalles(db, pedido_id)
     except Exception:
