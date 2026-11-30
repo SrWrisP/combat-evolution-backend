@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routers import pedidos, productos, usuarios
+from app.api.routers import pagos, pedidos, productos, usuarios
 
 app = FastAPI(
     title="CombatEvolution API",
@@ -27,3 +27,4 @@ app.add_middleware(
 app.include_router(usuarios.router)
 app.include_router(productos.router)
 app.include_router(pedidos.router)
+app.include_router(pagos.router)

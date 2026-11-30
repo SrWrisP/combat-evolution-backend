@@ -139,3 +139,30 @@ class PedidoOut(BaseModel):
 
 class PedidoEstadoUpdate(BaseModel):
     estado: EstadoPedido
+
+
+# Esquemas para integración de pagos con Wompi
+class WompiIniciarRequest(BaseModel):
+    pedido_id: uuid.UUID
+
+
+class WompiCheckoutInitOut(BaseModel):
+    public_key: str
+    referencia: str
+    monto_centavos: int
+    moneda: str
+    firma_integridad: str
+    redirect_url: str
+    customer_email: str
+    customer_full_name: str
+    checkout_url: str
+
+
+class PagoVerificacionOut(BaseModel):
+    pedido_id: uuid.UUID
+    estado_pedido: EstadoPedido
+    estado_pago: str
+    referencia: str
+    wompi_transaccion_id: Optional[str] = None
+    metodo_pago: Optional[str] = None
+    total: Decimal

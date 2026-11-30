@@ -3,7 +3,7 @@ from datetime import datetime
 from decimal import Decimal
 from enum import Enum as PyEnum
 from typing import Any, Dict, List
-from sqlalchemy import ForeignKey, Integer, Numeric, String, Enum as SqlEnum, DateTime, func
+from sqlalchemy import BigInteger, ForeignKey, Integer, Numeric, String, Enum as SqlEnum, DateTime, func
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -184,6 +184,11 @@ class Pedido(Base):
         back_populates="pedido",
         cascade="all, delete-orphan"
     )
+    pagos: Mapped[List["Pago"]] = relationship(
+        "Pago",
+        back_populates="pedido",
+        cascade="all, delete-orphan"
+    )
 
     def __repr__(self) -> str:
         return f"<Pedido(id={self.id}, usuario_id={self.usuario_id}, estado={self.estado}, total={self.total})>"
@@ -222,3 +227,41 @@ class DetallePedido(Base):
 
     def __repr__(self) -> str:
         return f"<DetallePedido(id={self.id}, pedido_id={self.pedido_id}, sku={self.sku}, cantidad={self.cantidad})>"
+
+
+class Pago(Base):
+    __tablename__ = "pagos"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4
+    )
+    pedido_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("pedidos.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True
+    )
+    referencia: Mapped[str] = mapped_column(String(100), unique=True, nullable=False, index=True)
+    monto_centavos: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    moneda: Mapped[str] = mapped_column(String(3), nullable=False, default="COP")
+    wompi_transaccion_id: Mapped[str | None] = mapped_column(
+        String(100),
+        unique=True,
+        nullable=True,
+        index=True
+    )
+    estado: Mapped[str] = mapped_column(String(30), nullable=False, default="PENDING")
+    metodo_pago: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    fecha_creacion: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    fecha_actualizacion: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now()
+    )
+
+    pedido: Mapped["Pedido"] = relationship("Pedido", back_populates="pagos")
+
+    def __repr__(self) -> str:
+        return f"<Pago(id={self.id}, referencia={self.referencia}, estado={self.estado}, monto_centavos={self.monto_centavos})>"
